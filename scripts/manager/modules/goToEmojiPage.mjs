@@ -1,4 +1,6 @@
+import fs from "fs/promises";
 import { goToSignInPage } from "./goToSignInPage.mjs";
+import { has2FAInput } from "./has2FAInput.mjs";
 import { isSignInFailed } from "./isSignInFailed.mjs";
 import { recursiveInputWorkspace } from "./recursiveInputWorkspace.mjs";
 import { recursiveInputAccount } from "./recursiveInputAccount.mjs";
@@ -63,7 +65,7 @@ export const goToEmojiPage = async (browser, page, inputs) => {
   }
 
   // 2FA入力欄があったら入力させる
-  if (await page.$('[name="2fa_code"]')) {
+  if (await has2FAInput(page)) {
     inputs = await recursiveInput2FA(browser, page, inputs).catch((error) =>
       exitWithError(browser, error),
     );
@@ -81,6 +83,7 @@ export const goToEmojiPage = async (browser, page, inputs) => {
     await page.waitForSelector("#list_emoji_section", { timeout: 60000 }).catch(async () => {
       // 原因を調べられるように着地したページの URL とスクリーンショットを残して終了する
       const screenshotPath = `logs/_tmp_emoji_page_not_found_${Date.now()}.png`;
+      await fs.mkdir("logs", { recursive: true }).catch(() => void 0);
       await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => void 0);
       await exitWithError(
         browser,

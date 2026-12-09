@@ -1,5 +1,6 @@
 import inquirer from "inquirer";
 import { isInputs } from "../../utilities/isInputs.mjs";
+import { TWO_FACTOR_INPUT_SELECTOR, has2FAInput } from "./has2FAInput.mjs";
 
 // 2FAコードの入力欄（先頭の桁）を指すセレクタの候補
 // 桁ごとに input が分かれている UI とそうでない UI の両方に備える
@@ -22,7 +23,7 @@ export const recursiveInput2FA = async (browser, page, inputs, attempt = 1) => {
 
   // 前の入力を空にしておく
   // 桁ごとに input が分かれていることもあるので $$eval で全てクリアする
-  await page.$$eval('[name="2fa_code"], .two_factor_input_item > input', (elements) =>
+  await page.$$eval(TWO_FACTOR_INPUT_SELECTOR, (elements) =>
     elements.forEach((element) => (element.value = "")),
   );
 
@@ -56,7 +57,7 @@ export const recursiveInput2FA = async (browser, page, inputs, attempt = 1) => {
     $2fa.type(twofactor_code),
   ]);
   // 2FA入力欄がなかったら2FA認証できたと見なして再帰処理を抜ける
-  if (!(await page.$('[name="2fa_code"]'))) {
+  if (!(await has2FAInput(page))) {
     console.info("2FA Verified!");
     return inputs;
   }
