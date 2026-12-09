@@ -1,3 +1,4 @@
+import { existsSync } from "fs";
 import puppeteer from "puppeteer";
 import { getConfigJson } from "./getConfigJson.mjs";
 import { goToEmojiPage } from "./goToEmojiPage.mjs";
@@ -44,12 +45,14 @@ export const uploader = async (inputs) => {
     error: [],
     error_name_taken: [],
     error_name_taken_i18n: [],
+    file_not_found: [],
     ok: [],
   };
   const messages = {
     ok: "uploaded",
     error_name_taken: "skipped(already exists)",
     error_name_taken_i18n: "skipped(international emoji set already includes)",
+    file_not_found: "skipped(file not found)",
   };
 
   const _upload = async (inputs) => {
@@ -73,6 +76,15 @@ export const uploader = async (inputs) => {
       if (!name || !path) {
         FAILED = true;
         break;
+      }
+
+      // 画像ファイルが無いとアップロードの通信自体が失敗して全体が止まるので、飛ばして次に進む
+      // 古いバージョンの設定には、後にリネームされて存在しなくなったファイルが含まれている
+      if (!existsSync(path)) {
+        console.info(`${i + 1}/${localDecomojiListLength}: ${messages.file_not_found} ${name}`);
+        result.file_not_found.push(name);
+        i++;
+        continue;
       }
 
       const res = await postEmojiAdd(page, WORKSPACE, name, path);
