@@ -28,7 +28,10 @@ const optimize = async (category, dest) => {
   console.log(`${source}/** is optimizing...`);
 
   // サブフォルダも含めて拾い、出力先にはファイル名だけで書き出す
-  const entries = await fs.readdir(source, { recursive: true, withFileTypes: true });
+  const entries = await fs.readdir(source, {
+    recursive: true,
+    withFileTypes: true,
+  });
   const files = entries
     .filter((entry) => entry.isFile() && !isJunk(entry.name))
     .map((entry) => nodePath.join(entry.parentPath, entry.name));

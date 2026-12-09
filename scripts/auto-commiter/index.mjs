@@ -1,6 +1,8 @@
 import { execSync } from "child_process";
 
-const { default: list } = await import(process.argv[2], { with: { type: "json" } }).catch((err) => {
+const { default: list } = await import(process.argv[2], {
+  with: { type: "json" },
+}).catch((err) => {
   console.error(err);
   process.exit(1);
 });
