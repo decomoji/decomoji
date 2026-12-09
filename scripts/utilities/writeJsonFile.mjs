@@ -1,9 +1,12 @@
 import fs from "fs/promises";
+import path from "path";
 
 // fs.writeFileSync() を try catch する
 export const writeJsonFile = async (buffer, filepath) => {
   try {
     const data = JSON.stringify(buffer, null, 2);
+    // 出力先ディレクトリ（logs など）が無いと書き込みに失敗するので、先に作っておく
+    await fs.mkdir(path.dirname(filepath), { recursive: true });
     await fs.writeFile(`${filepath}`, data).catch((error) => {
       console.error(error);
       throw error;

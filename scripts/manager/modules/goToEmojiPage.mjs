@@ -82,6 +82,7 @@ export const goToEmojiPage = async (browser, page, inputs) => {
     });
     await page.waitForSelector("#list_emoji_section", { timeout: 60000 }).catch(async () => {
       // 原因を調べられるように着地したページの URL とスクリーンショットを残して終了する
+      // logs ディレクトリは -l オプションの時しか作られないので、ここで作っておく
       const screenshotPath = `logs/_tmp_emoji_page_not_found_${Date.now()}.png`;
       await fs.mkdir("logs", { recursive: true }).catch(() => void 0);
       await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => void 0);
