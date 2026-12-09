@@ -3,9 +3,13 @@ export const postEmojiAdd = async (page, workspace, emojiName, emojiPath) => {
 
   // 1度だけページにアップロード用の form 要素を挿入する
   if (!(await page.$(`#${uploadFormId}`))) {
-    await page.evaluate(async (uploadFormId) => {
+    const inserted = await page.evaluate(async (uploadFormId) => {
+      // boot_data が無いページだと例外で落ちるので、取れなかったら呼び出し元に失敗を返す
+      const token = window.boot_data?.api_token;
+      if (!token) {
+        return false;
+      }
       const form = document.createElement("form");
-      const token = window.boot_data.api_token;
       form.id = uploadFormId;
       form.innerHTML = `
       <input type="hidden" id="decomoji_name_input" name="name">
@@ -14,7 +18,11 @@ export const postEmojiAdd = async (page, workspace, emojiName, emojiPath) => {
       <input type="file" id="decomoji_file_input" name="image">
     `;
       document.body.append(form);
+      return true;
     }, uploadFormId);
+    if (!inserted) {
+      return { ok: false, error: "Could not find the API token on the page." };
+    }
   }
 
   // 画像ファイルをinput[type=file]にセットする
