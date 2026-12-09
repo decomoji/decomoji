@@ -6,6 +6,10 @@ import { postEmojiAdd } from "./postEmojiAdd.mjs";
 import { outputLogJson } from "../../utilities/outputLogJson.mjs";
 import { outputResultJson } from "../../utilities/outputResultJson.mjs";
 
+// 2FA 利用時、レート制限で同じデコモジを待って再試行する回数の上限
+// Slack 側の問題で解除されないとき、無限に待ち続けないようにする
+const MAX_RATELIMITED_RETRIES = 100;
+
 export const uploader = async (inputs) => {
   const {
     configs: CONFIGS,
@@ -19,6 +23,7 @@ export const uploader = async (inputs) => {
   let i = 0; // 再帰でリストの続きから処理するためにインデックスを再帰関数の外に定義する
   let FAILED = false;
   let RELOGIN = false;
+  let ratelimitedCount = 0; // 同じデコモジで連続してレート制限された回数
   const rawLocalDecomojiList = await getConfigJson({
     CONFIGS,
     TERM,
@@ -112,6 +117,12 @@ export const uploader = async (inputs) => {
       if (res.error === "ratelimited") {
         // 2FA 利用しているならば 3秒待って同じ i でループを再開する
         if (TWOFACTOR_CODE) {
+          ratelimitedCount++;
+          if (ratelimitedCount > MAX_RATELIMITED_RETRIES) {
+            console.error(`[ERROR]Still ratelimited after ${MAX_RATELIMITED_RETRIES} retries.`);
+            FAILED = true;
+            break;
+          }
           console.info("Waiting...");
           await new Promise((r) => setTimeout(r, 3000));
           continue;
@@ -133,6 +144,7 @@ export const uploader = async (inputs) => {
 
       // インデックスを進める
       i++;
+      ratelimitedCount = 0;
       // ステータスをリセットする
       FAILED = false;
       RELOGIN = false;
