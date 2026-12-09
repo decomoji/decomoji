@@ -118,7 +118,8 @@ Connecting...
       console.log(`Upload "${_inputs.configs}" starting...`);
       const _inputs2 = await uploader({
         ..._inputs1,
-        ...{ mode: "upload" },
+        // remover の戻り値は configs が removeConfigs に置き換わっているので、元の configs を明示的に渡す
+        ...{ mode: "upload", configs: _inputs.configs },
       });
       if (isAborted(_inputs2)) break;
       console.log(`Register "${aliasConfigs}" starting...`);
