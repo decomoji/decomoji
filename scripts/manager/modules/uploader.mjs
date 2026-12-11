@@ -160,7 +160,8 @@ export const uploader = async (inputs) => {
     if (RELOGIN) {
       TIME && console.timeLog("[Total time]");
       console.info("Reconnecting...");
-      return await _upload(inputs);
+      // レート制限を解除するために新しいセッションでログインし直したいので、保存した Cookie は使わない
+      return await _upload({ ...inputs, cookies: undefined });
     }
 
     // 追加中に ratelimited にならなかった場合ここまで到達する

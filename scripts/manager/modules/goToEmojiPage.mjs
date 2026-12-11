@@ -1,10 +1,10 @@
-import fs from "fs/promises";
 import { goToSignInPage } from "./goToSignInPage.mjs";
 import { has2FAInput } from "./has2FAInput.mjs";
 import { isSignInFailed } from "./isSignInFailed.mjs";
 import { recursiveInputWorkspace } from "./recursiveInputWorkspace.mjs";
 import { recursiveInputAccount } from "./recursiveInputAccount.mjs";
 import { recursiveInput2FA } from "./recursiveInput2FA.mjs";
+import { saveScreenshot } from "./saveScreenshot.mjs";
 
 // 再帰処理から伝播したエラーを受け取り、ブラウザを閉じてから終了する
 const exitWithError = async (browser, error) => {
@@ -13,10 +13,54 @@ const exitWithError = async (browser, error) => {
   process.exit(1);
 };
 
+// カスタム絵文字管理画面へ直接遷移し、カスタム絵文字セクションが見つかったか否かを返す
+const openEmojiPage = async (page, workspace, timeout) => {
+  await page.goto(`https://${workspace}.slack.com/customize/emoji`, {
+    waitUntil: "domcontentloaded",
+  });
+  return Boolean(await page.waitForSelector("#list_emoji_section", { timeout }).catch(() => null));
+};
+
+// 前のステップでログインした時の Cookie が残っていれば、それを使ってログインを省略する
+// 更新モードなどで何度もログインし直すと 2FA の入力も毎回必要になり、2回目以降のログインで失敗することがあるため
+// 省略できたか否かを返す
+const reuseSession = async (browser, page, inputs) => {
+  if (!inputs.cookies?.length) {
+    return false;
+  }
+  try {
+    await browser.setCookie(...inputs.cookies);
+    // カスタム絵文字が多いワークスペースでは表示に時間がかかることがあるので、ログイン後と同じく長めに待つ
+    // ここで見切るとログインし直すことになり、省略したい2回目のログインが発生してしまう
+    if (await openEmojiPage(page, inputs.workspace, 60000)) {
+      console.info("Reused the signed-in session.");
+      return true;
+    }
+    // セッションが切れていたら、古い Cookie を消して普通にログインし直す
+    console.info(`The signed-in session has expired at ${page.url()}. Signing in again...`);
+    await browser.deleteCookie(...(await browser.cookies()));
+  } catch (error) {
+    // Cookie の復元に失敗しても処理は止めず、普通にログインし直す
+    console.info(`Could not reuse the signed-in session. Signing in again... (${error.message})`);
+    await browser
+      .deleteCookie(...(await browser.cookies()))
+      .catch(() => void 0);
+  }
+  return false;
+};
+
 export const goToEmojiPage = async (browser, page, inputs) => {
   const TIME = inputs.time;
 
   TIME && console.time("[Login time]");
+
+  if (await reuseSession(browser, page, inputs)) {
+    TIME && console.timeEnd("[Login time]");
+    // 長時間の処理の途中で Cookie が更新されていることもあるので、次のステップ用に取り直す
+    inputs.cookies = await browser.cookies().catch(() => inputs.cookies);
+    return inputs;
+  }
+
   // ログイン画面に遷移する（チームのカスタム絵文字管理画面へのリダイレクトパラメータ付き）
   const { notFound } = await goToSignInPage(page, inputs.workspace);
 
@@ -76,24 +120,26 @@ export const goToEmojiPage = async (browser, page, inputs) => {
     .waitForSelector("#list_emoji_section", { timeout: 30000 })
     .catch(() => null);
   if (!emojiSection) {
-    console.info(`Emoji page not found at ${page.url()}. Retrying...`);
-    await page.goto(`https://${inputs.workspace}.slack.com/customize/emoji`, {
-      waitUntil: "domcontentloaded",
-    });
-    await page.waitForSelector("#list_emoji_section", { timeout: 60000 }).catch(async () => {
+    // 遷移し直すと着地したページの状態が分からなくなるので、先にスクリーンショットを残しておく
+    const beforeRetryPath = await saveScreenshot(page, "emoji_page_not_found_before_retry");
+    console.info(
+      `Emoji page not found at ${page.url()}. Retrying... (screenshot: ${beforeRetryPath})`,
+    );
+    if (!(await openEmojiPage(page, inputs.workspace, 60000))) {
       // 原因を調べられるように着地したページの URL とスクリーンショットを残して終了する
-      // logs ディレクトリは -l オプションの時しか作られないので、ここで作っておく
-      const screenshotPath = `logs/_tmp_emoji_page_not_found_${Date.now()}.png`;
-      await fs.mkdir("logs", { recursive: true }).catch(() => void 0);
-      await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => void 0);
+      const screenshotPath = await saveScreenshot(page, "emoji_page_not_found");
       await exitWithError(
         browser,
         `[ERROR]Could not reach the custom emoji page. (url: ${page.url()}, screenshot: ${screenshotPath})`,
       );
-    });
+    }
   }
 
   TIME && console.timeEnd("[Login time]");
+
+  // 次のステップでログインを省略できるように Cookie を保存しておく
+  // 取れなくても次のステップで普通にログインするだけなので、処理は止めない
+  inputs.cookies = await browser.cookies().catch(() => undefined);
 
   // workspace が変更されている可能性があるので返しておく
   return inputs;

@@ -136,7 +136,8 @@ export const remover = async (inputs) => {
     if (RELOGIN) {
       TIME && console.timeLog("[Total time]");
       console.info("Reconnecting...");
-      return await _remove(inputs);
+      // レート制限を解除するために新しいセッションでログインし直したいので、保存した Cookie は使わない
+      return await _remove({ ...inputs, cookies: undefined });
     }
 
     // 削除中に ratelimited にならなかった場合ここまで到達する
