@@ -8,6 +8,9 @@ import { outputResultJson } from "../../utilities/outputResultJson.mjs";
 // 2FA 利用時、レート制限で同じデコモジを待って再試行する回数の上限
 // Slack 側の問題で解除されないとき、無限に待ち続けないようにする
 const MAX_RATELIMITED_RETRIES = 100;
+// 処理中にページが使えなくなった時、絵文字管理画面を開き直して再開する回数の上限
+// 開き直しても同じデコモジで失敗し続けるとき、無限に繰り返さないようにする
+const MAX_REOPEN_RETRIES = 5;
 
 export const pretender = async (inputs) => {
   const { configs: CONFIGS, debug: DEBUG, log: LOG, term: TERM, time: TIME } = inputs;
@@ -16,6 +19,7 @@ export const pretender = async (inputs) => {
   let FAILED = false;
   let RELOGIN = false;
   let ratelimitedCount = 0; // 同じデコモジで連続してレート制限された回数
+  let reopenCount = 0; // 同じデコモジで連続してページを開き直した回数
   const localDecomojiList = await getConfigJson({
     CONFIGS,
     TERM,
@@ -60,6 +64,7 @@ export const pretender = async (inputs) => {
 
     // 再入力されているかもしれないので取り直す
     const { twofactor_code: TWOFACTOR_CODE, workspace: WORKSPACE } = inputs;
+    let REOPEN = false; // ページが使えなくなり、開き直す必要があるか否か
 
     TIME && console.time("[Register time]");
     while (i < localDecomojiListLength) {
@@ -70,7 +75,18 @@ export const pretender = async (inputs) => {
         break;
       }
 
-      const res = await postEmojiAlias(page, WORKSPACE, name, alias_for);
+      let res;
+      try {
+        res = await postEmojiAlias(page, WORKSPACE, name, alias_for);
+      } catch (error) {
+        // 処理中に Slack 側でページが読み込み直されると、元のページが使えなくなって例外になる
+        // プロセスごと落ちないように、絵文字管理画面を開き直して同じデコモジから再開する
+        console.info(
+          `${i + 1}/${localDecomojiListLength}: ${error.message} ${name} -> ${alias_for}`,
+        );
+        REOPEN = true;
+        break;
+      }
 
       console.info(
         `${i + 1}/${localDecomojiListLength}: ${
@@ -128,15 +144,35 @@ export const pretender = async (inputs) => {
       // インデックスを進める
       i++;
       ratelimitedCount = 0;
+      reopenCount = 0;
       // ステータスをリセットする
       FAILED = false;
       RELOGIN = false;
     }
     TIME && console.timeEnd("[Register time]");
 
+    // ページを開き直す場合、次のブラウザでログインを省略できるように最新の Cookie を取っておく
+    if (REOPEN) {
+      inputs.cookies = await browser.cookies().catch(() => inputs.cookies);
+    }
+
     // ブラウザを閉じる（デバッグモードで失敗した時は調査できるように開いたままにする）
+    // ページが使えなくなった後はブラウザも落ちていることがあるので、閉じる時の失敗は無視する
     if (!(DEBUG && FAILED)) {
-      await browser.close();
+      await browser.close().catch(() => void 0);
+    }
+
+    // ページが使えなくなったなら、絵文字管理画面を開き直して同じデコモジから再開する
+    if (REOPEN) {
+      reopenCount++;
+      if (reopenCount > MAX_REOPEN_RETRIES) {
+        console.error(`[ERROR]The page was lost ${MAX_REOPEN_RETRIES} times in a row.`);
+        FAILED = true;
+      } else {
+        TIME && console.timeLog("[Total time]");
+        console.info("The page was lost. Reopening the emoji page...");
+        return await _pretend(inputs);
+      }
     }
 
     // ratelimited なら再帰する

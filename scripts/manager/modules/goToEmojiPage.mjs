@@ -42,9 +42,7 @@ const reuseSession = async (browser, page, inputs) => {
   } catch (error) {
     // Cookie の復元に失敗しても処理は止めず、普通にログインし直す
     console.info(`Could not reuse the signed-in session. Signing in again... (${error.message})`);
-    await browser
-      .deleteCookie(...(await browser.cookies()))
-      .catch(() => void 0);
+    await browser.deleteCookie(...(await browser.cookies())).catch(() => void 0);
   }
   return false;
 };
