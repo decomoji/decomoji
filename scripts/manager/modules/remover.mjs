@@ -89,6 +89,13 @@ export const remover = async (inputs) => {
         break;
       }
 
+      // 通信自体が失敗した時も、ページが読み込み直されている途中のことがあるので開き直す
+      if (res.fetchFailed) {
+        console.info(`${i + 1}/${localDecomojiListLength}: ${res.error} ${name}`);
+        REOPEN = true;
+        break;
+      }
+
       console.info(
         `${i + 1}/${localDecomojiListLength}: ${
           res.ok ? messages.ok : res.error === "emoji_not_found" ? messages[res.error] : res.error
@@ -143,7 +150,10 @@ export const remover = async (inputs) => {
     TIME && console.timeEnd("[Remove time]");
 
     // ページを開き直す場合、次のブラウザでログインを省略できるように最新の Cookie を取っておく
+    // 原因を調べられるように、使えなくなった時に表示していたページの URL も取っておく
+    let lostUrl;
     if (REOPEN) {
+      lostUrl = page.url();
       inputs.cookies = await browser.cookies().catch(() => inputs.cookies);
     }
 
@@ -161,7 +171,7 @@ export const remover = async (inputs) => {
         FAILED = true;
       } else {
         TIME && console.timeLog("[Total time]");
-        console.info("The page was lost. Reopening the emoji page...");
+        console.info(`The page was lost at ${lostUrl}. Reopening the emoji page...`);
         return await _remove(inputs);
       }
     }

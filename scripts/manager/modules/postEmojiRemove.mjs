@@ -13,7 +13,8 @@ export const postEmojiRemove = async (page, workspace, emojiName) => {
         return await response.json();
       } catch (error) {
         // Error オブジェクトは evaluate の戻り値にするとシリアライズされて {} になるので、文字列にして返す
-        return { ok: false, error: String(error) };
+        // Slack の API が返すエラーと区別できるように、通信自体の失敗には印を付ける
+        return { ok: false, error: String(error), fetchFailed: true };
       }
     },
     workspace,

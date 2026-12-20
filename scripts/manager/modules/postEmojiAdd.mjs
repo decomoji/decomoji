@@ -21,7 +21,8 @@ export const postEmojiAdd = async (page, workspace, emojiName, emojiPath) => {
       return true;
     }, uploadFormId);
     if (!inserted) {
-      return { ok: false, error: "Could not find the API token on the page." };
+      // ページが読み込み直されている途中などで取れないことがあるので、開き直せるように印を付ける
+      return { ok: false, error: "Could not find the API token on the page.", fetchFailed: true };
     }
   }
 
@@ -44,7 +45,8 @@ export const postEmojiAdd = async (page, workspace, emojiName, emojiPath) => {
         return await response.json();
       } catch (error) {
         // Error オブジェクトは evaluate の戻り値にするとシリアライズされて {} になるので、文字列にして返す
-        return { ok: false, error: String(error) };
+        // Slack の API が返すエラーと区別できるように、通信自体の失敗には印を付ける
+        return { ok: false, error: String(error), fetchFailed: true };
       }
     },
     workspace,
