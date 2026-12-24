@@ -53,13 +53,13 @@ export const remover = async (inputs) => {
     emoji_not_found: "skipped(emoji_not_found)",
   };
 
-  // Without this entry the result log would show no error for a run that stopped here
+  // 記録しないと、途中で止まったのに結果ログ上はエラーが無いように見えてしまう
   const recordError = (message) => {
     const { name } = localDecomojiList[i];
     result.error.push({ name, message });
   };
 
-  // Every way out must pass through here, otherwise the results so far are lost
+  // それまでの結果が失われないように、終了する時は必ずここを通して結果ログを出力する
   const finish = async (inputs) => {
     if (FAILED) {
       console.error("[ERROR]Remove failed.");
@@ -89,7 +89,7 @@ export const remover = async (inputs) => {
       // カスタム絵文字管理画面へ遷移する
       inputs = await goToEmojiPage(browser, page, inputs);
     } catch (error) {
-      // Do not retry: repeated logins may trigger a CAPTCHA or lock the account
+      // ログインを繰り返すと CAPTCHA やアカウントロックにつながるおそれがあるので、再試行しない
       console.error(error);
       await browser?.close().catch(() => void 0);
       recordError(error.message);
@@ -102,7 +102,7 @@ export const remover = async (inputs) => {
     const { twofactor_code: TWOFACTOR_CODE, workspace: WORKSPACE } = inputs;
     let REOPEN = false; // ページが使えなくなり、開き直す必要があるか否か
     let lostMessage; // 開き直す原因になったエラー
-    // Scoped to each browser session: a value left over from the previous one would bypass the reopen limit
+    // 前回の値が残っていると開き直しの上限をすり抜けてしまうので、ブラウザを開くたびに初期化する
     let RELOGIN = false;
 
     TIME && console.time("[Remove time]");

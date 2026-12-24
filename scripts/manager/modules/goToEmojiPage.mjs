@@ -40,7 +40,7 @@ const reuseSession = async (browser, page, inputs) => {
   return false;
 };
 
-// Throws instead of exiting the process, so that callers can write the result log first
+// 呼び出し元が結果ログを出力してから終了できるように、失敗してもプロセスは終了せずエラーを投げる
 export const goToEmojiPage = async (browser, page, inputs) => {
   const TIME = inputs.time;
 
