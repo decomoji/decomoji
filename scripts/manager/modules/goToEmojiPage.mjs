@@ -6,13 +6,6 @@ import { recursiveInputAccount } from "./recursiveInputAccount.mjs";
 import { recursiveInput2FA } from "./recursiveInput2FA.mjs";
 import { saveScreenshot } from "./saveScreenshot.mjs";
 
-// 再帰処理から伝播したエラーを受け取り、ブラウザを閉じてから終了する
-const exitWithError = async (browser, error) => {
-  console.error(error);
-  await browser.close();
-  process.exit(1);
-};
-
 // カスタム絵文字管理画面へ直接遷移し、カスタム絵文字セクションが見つかったか否かを返す
 const openEmojiPage = async (page, workspace, timeout) => {
   await page.goto(`https://${workspace}.slack.com/customize/emoji`, {
@@ -47,6 +40,7 @@ const reuseSession = async (browser, page, inputs) => {
   return false;
 };
 
+// 呼び出し元が結果ログを出力してから終了できるように、失敗してもプロセスは終了せずエラーを投げる
 export const goToEmojiPage = async (browser, page, inputs) => {
   const TIME = inputs.time;
 
@@ -64,22 +58,17 @@ export const goToEmojiPage = async (browser, page, inputs) => {
 
   // ワークスペースが存在しない場合は workspace を再入力させる
   if (notFound) {
-    inputs = await recursiveInputWorkspace(page, inputs).catch((error) =>
-      exitWithError(browser, error),
-    );
+    inputs = await recursiveInputWorkspace(page, inputs);
   }
 
   // CAPTCHA が出ていたら諦めて終了する
   if (await page.$("#slack_captcha")) {
-    console.error("[ERROR]Oops, you might judged a bot. Please wait and try again.");
-    await browser.close();
-    process.exit(1);
+    throw new Error("[ERROR]Oops, you might judged a bot. Please wait and try again.");
   }
 
   // ワークスペースは存在するのにログインフォームが見つからない場合、パスワードでログインできないので終了する
   if (!(await page.$("#signin_form"))) {
-    await exitWithError(
-      browser,
+    throw new Error(
       `[ERROR]Could not find the password sign in form of ${inputs.workspace}. The workspace might be SSO only.`,
     );
   }
@@ -101,16 +90,12 @@ export const goToEmojiPage = async (browser, page, inputs) => {
 
   // サインイン画面から進めていなかったら email と password を再入力させる
   if (await isSignInFailed(page)) {
-    inputs = await recursiveInputAccount(browser, page, inputs).catch((error) =>
-      exitWithError(browser, error),
-    );
+    inputs = await recursiveInputAccount(browser, page, inputs);
   }
 
   // 2FA入力欄があったら入力させる
   if (await has2FAInput(page)) {
-    inputs = await recursiveInput2FA(browser, page, inputs).catch((error) =>
-      exitWithError(browser, error),
-    );
+    inputs = await recursiveInput2FA(browser, page, inputs);
   }
   // ページ遷移とカスタム絵文字セクションが見つかるまで待つ
   // ログイン後に redir が効かず別のページに着地することがあるので、見つからなければ管理画面へ直接遷移し直す
@@ -126,8 +111,7 @@ export const goToEmojiPage = async (browser, page, inputs) => {
     if (!(await openEmojiPage(page, inputs.workspace, 60000))) {
       // 原因を調べられるように着地したページの URL とスクリーンショットを残して終了する
       const screenshotPath = await saveScreenshot(page, "emoji_page_not_found");
-      await exitWithError(
-        browser,
+      throw new Error(
         `[ERROR]Could not reach the custom emoji page. (url: ${page.url()}, screenshot: ${screenshotPath})`,
       );
     }

@@ -17,9 +17,7 @@ export const recursiveInputAccount = async (browser, page, inputs, attempt = 1) 
 
   // CAPTCHA が出ていたら再入力させても無駄なので、入力を促す前に諦めて終了する
   if (await page.$("#slack_captcha")) {
-    console.error("[ERROR]Oops, you might judged a bot. Please wait and try again.");
-    await browser.close();
-    process.exit(1);
+    throw new Error("[ERROR]Oops, you might judged a bot. Please wait and try again.");
   }
 
   // 入力欄が無いのは想定外の画面にいるということなので、呼び出し元にエラーを伝播させる
