@@ -24,7 +24,6 @@ export const remover = async (inputs) => {
 
   let i = 0; // 再帰でリストの続きから処理するためにインデックスを再帰関数の外に定義する
   let FAILED = false;
-  let RELOGIN = false;
   let ratelimitedCount = 0; // 同じデコモジで連続してレート制限された回数
   let reopenCount = 0; // 同じデコモジで連続してページを開き直した回数
   const localDecomojiList = await getConfigJson({
@@ -54,20 +53,57 @@ export const remover = async (inputs) => {
     emoji_not_found: "skipped(emoji_not_found)",
   };
 
-  const _remove = async (inputs) => {
-    // puppeteer でブラウザを起動する
-    const browser = await puppeteer.launch({
-      devtools: DEBUG,
-    });
-    // ページを追加する
-    const page = await browser.newPage();
+  // 記録しないと、途中で止まったのに結果ログ上はエラーが無いように見えてしまう
+  const recordError = (message) => {
+    const { name } = localDecomojiList[i];
+    result.error.push({ name, message });
+  };
 
-    // カスタム絵文字管理画面へ遷移する
-    inputs = await goToEmojiPage(browser, page, inputs);
+  // それまでの結果が失われないように、終了する時は必ずここを通して結果ログを出力する
+  const finish = async (inputs) => {
+    if (FAILED) {
+      console.error("[ERROR]Remove failed.");
+    }
+    console.info("Remove completed!");
+    await outputResultJson({
+      data: result,
+      invoker: "remover",
+      name: "result",
+    });
+    // 入力し直したかもしれないので返す
+    // 呼び出し元が後続の処理を続けるか判断できるように、失敗したか否かも返す
+    return { ...inputs, failed: FAILED };
+  };
+
+  const _remove = async (inputs) => {
+    let browser;
+    let page;
+    try {
+      // puppeteer でブラウザを起動する
+      browser = await puppeteer.launch({
+        devtools: DEBUG,
+      });
+      // ページを追加する
+      page = await browser.newPage();
+
+      // カスタム絵文字管理画面へ遷移する
+      inputs = await goToEmojiPage(browser, page, inputs);
+    } catch (error) {
+      // ログインを繰り返すと CAPTCHA やアカウントロックにつながるおそれがあるので、再試行しない
+      console.error(error);
+      await browser?.close().catch(() => void 0);
+      recordError(error.message);
+      FAILED = true;
+      process.exitCode = 1;
+      return await finish(inputs);
+    }
 
     // 再入力されているかもしれないので取り直す
     const { twofactor_code: TWOFACTOR_CODE, workspace: WORKSPACE } = inputs;
     let REOPEN = false; // ページが使えなくなり、開き直す必要があるか否か
+    let lostMessage; // 開き直す原因になったエラー
+    // 前回の値が残っていると開き直しの上限をすり抜けてしまうので、ブラウザを開くたびに初期化する
+    let RELOGIN = false;
 
     TIME && console.time("[Remove time]");
     while (i < localDecomojiListLength) {
@@ -86,6 +122,7 @@ export const remover = async (inputs) => {
         // プロセスごと落ちないように、絵文字管理画面を開き直して同じデコモジから再開する
         console.info(`${i + 1}/${localDecomojiListLength}: ${error.message} ${name}`);
         REOPEN = true;
+        lostMessage = error.message;
         break;
       }
 
@@ -93,6 +130,7 @@ export const remover = async (inputs) => {
       if (res.fetchFailed) {
         console.info(`${i + 1}/${localDecomojiListLength}: ${res.error} ${name}`);
         REOPEN = true;
+        lostMessage = res.error;
         break;
       }
 
@@ -145,7 +183,6 @@ export const remover = async (inputs) => {
       reopenCount = 0;
       // ステータスをリセットする
       FAILED = false;
-      RELOGIN = false;
     }
     TIME && console.timeEnd("[Remove time]");
 
@@ -168,6 +205,7 @@ export const remover = async (inputs) => {
       reopenCount++;
       if (reopenCount > MAX_REOPEN_RETRIES) {
         console.error(`[ERROR]The page was lost ${MAX_REOPEN_RETRIES} times in a row.`);
+        recordError(lostMessage);
         FAILED = true;
       } else {
         TIME && console.timeLog("[Total time]");
@@ -184,19 +222,7 @@ export const remover = async (inputs) => {
       return await _remove({ ...inputs, cookies: undefined });
     }
 
-    // 削除中に ratelimited にならなかった場合ここまで到達する
-    if (FAILED) {
-      console.error("[ERROR]Remove failed.");
-    }
-    console.info("Remove completed!");
-    await outputResultJson({
-      data: result,
-      invoker: "remover",
-      name: "result",
-    });
-    // 入力し直したかもしれないので返す
-    // 呼び出し元が後続の処理を続けるか判断できるように、失敗したか否かも返す
-    return { ...inputs, failed: FAILED };
+    return await finish(inputs);
   };
 
   // 処理対象のデコモジが存在しなければ、ブラウザを起動せずにスキップする
